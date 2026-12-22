@@ -4,7 +4,7 @@
 {% from "common/form_macros.html" import render_field, render_submit_field %}
 <h1 class="mb-3">{% trans %}Register{% endtrans %}</h1>
 
-<form action="" method="POST" novalidate formnovalidate class="form" role="form">
+<form action="" method="POST" novalidate class="form" role="form">
     {{ form.hidden_tag() }}
 
     {% if form.errors %}
@@ -27,16 +27,16 @@
         {% set login_url = none %}
         {% set login_label = none %}
     {% endif %}
-    {{ render_field(field, tabindex=210, right_url=login_url, right_label=login_label) }}
+    {{ render_field(field, tabindex=210, autocomplete='username', right_url=login_url, right_label=login_label) }}
 
     {% if user_manager.USER_ENABLE_EMAIL and user_manager.USER_ENABLE_USERNAME %}
-        {{ render_field(form.email, tabindex=220) }}
+        {{ render_field(form.email, tabindex=220, autocomplete='email') }}
     {% endif %}
 
-    {{ render_field(form.password, tabindex=230) }}
+    {{ render_field(form.password, tabindex=230, autocomplete='new-password') }}
 
     {% if user_manager.USER_REQUIRE_RETYPE_PASSWORD %}
-        {{ render_field(form.retype_password, tabindex=240) }}
+        {{ render_field(form.retype_password, tabindex=240, autocomplete='new-password') }}
     {% endif %}
 
     {# The form drops the captcha field when no reCAPTCHA keys are configured. #}

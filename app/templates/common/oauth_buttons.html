@@ -1,0 +1,4 @@
+{# Renders a link to sign in with, or to link an account of, an OAuth/OpenID provider #}
+{% macro oauth_button(provider, label) -%}
+    <a class="oauth-btn oauth-btn-{{ provider }}" href="{{ url_for(provider ~ '.login') }}">{{ label }}</a>
+{%- endmacro %}

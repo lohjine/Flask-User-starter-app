@@ -41,20 +41,16 @@ def user_profile_page():
     form = UserProfileForm(request.form, obj=current_user)
 
     # Process valid POST
-    if request.method == 'POST':
-        if form.validate():
-            # Copy form fields to user_profile fields
-            form.populate_obj(current_user)
-    
-            # Save user_profile
-            db.session.commit()
-    
-            # Redirect to home page
-            flash('Successfully updated!', 'success')
-            return redirect(url_for('main.user_profile_page'))
-        else:
-            flash('Error in updating, try again or contact administrator', 'error')
-            return redirect(url_for('main.user_profile_page'))
+    if form.validate_on_submit():
+        # Copy form fields to user_profile fields
+        form.populate_obj(current_user)
+
+        # Save user_profile
+        db.session.commit()
+
+        flash('Successfully updated!', 'success')
+        return redirect(url_for('main.user_profile_page'))
+
     # Process GET or invalid POST
     return render_template('main/user_profile_page.html',
                            form=form)
