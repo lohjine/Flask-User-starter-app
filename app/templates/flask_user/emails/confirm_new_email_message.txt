@@ -1,0 +1,9 @@
+{% extends 'flask_user/emails/base_message.txt' %}
+
+{% block message %}
+Open this link to use this email address for your {{ app_name }} account:
+    {{ confirm_email_link }}
+
+If you did not request this, you may safely ignore this email.
+
+{% endblock %}

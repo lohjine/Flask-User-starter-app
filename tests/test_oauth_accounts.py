@@ -85,7 +85,7 @@ def test_oauth_authorized_rejects_disabled_linked_user(app, session):
 
         assert response.status_code == 302
         assert response.location == '/user/sign-in'
-        assert ('error', 'Your account is disabled.') in get_flashed_messages(
+        assert ('error', 'Your account has not been enabled.') in get_flashed_messages(
             with_categories=True
         )
 

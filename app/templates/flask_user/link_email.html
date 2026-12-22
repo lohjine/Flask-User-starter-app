@@ -2,22 +2,16 @@
 
 {% block content %}
 {% from "common/form_macros.html" import render_field, render_submit_field %}
-<h1 class="mb-3">{%trans%}Add Email/Password login to your account{%endtrans%}</h1>
+<h1 class="mb-3">{% if is_change %}{%trans%}Change email{%endtrans%}{% else %}{%trans%}Add Email/Password login to your account{%endtrans%}{% endif %}</h1>
 
 <form action="" method="POST" novalidate class="form" role="form">
     {{ form.hidden_tag() }}
 
-    {# Username or Email #}
-    {% set field = form.username if user_manager.USER_ENABLE_USERNAME else form.email %}
-    {{ render_field(field, tabindex=210, autocomplete='username') }}
+    {{ render_field(form.email, tabindex=210, autocomplete='email') }}
 
-    {% if user_manager.USER_ENABLE_EMAIL and user_manager.USER_ENABLE_USERNAME %}
-        {{ render_field(form.email, tabindex=220) }}
-    {% endif %}
+    {{ render_field(form.password, tabindex=230, autocomplete='current-password' if is_change else 'new-password') }}
 
-    {{ render_field(form.password, tabindex=230, autocomplete='new-password') }}
-
-    {% if user_manager.USER_REQUIRE_RETYPE_PASSWORD %}
+    {% if not is_change %}
         {{ render_field(form.retype_password, tabindex=240, autocomplete='new-password') }}
     {% endif %}
     {{ render_submit_field(form.submit, tabindex=280) }}

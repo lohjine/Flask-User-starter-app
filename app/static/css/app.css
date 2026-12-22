@@ -31,3 +31,8 @@
   background-color: #171a21;
   color: white;
 }
+.oauth-btn-github {
+  padding-left: 20px;
+  background-color: #1f2328;
+  color: white;
+}

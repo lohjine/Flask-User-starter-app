@@ -1,0 +1,9 @@
+{% extends 'flask_user/emails/base_message.html' %}
+
+{% block message %}
+
+<p><a href="{{ confirm_email_link }}">Confirm this email address</a> to use it for your {{ app_name }} account.</p>
+
+<p>If you did not request this, you may safely ignore this email.</p>
+
+{% endblock %}

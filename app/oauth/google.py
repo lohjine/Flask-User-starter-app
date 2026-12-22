@@ -1,45 +1,10 @@
-from flask import flash
-from flask_login import current_user
 from flask_dance.contrib.google import make_google_blueprint
-from flask_dance.consumer import oauth_authorized, oauth_error
-from flask_dance.consumer.storage.sqla import SQLAlchemyStorage
-from app import db
-from app.models.user_models import OAuth
-from app.oauth.utils import handle_oauth_authorized, handle_oauth_error
 
+from app.oauth.utils import connect_provider, make_token_storage
+
+# These are the full names of the scopes, because sign-in fails if Google replies with other names than requested
 blueprint = make_google_blueprint(
-    scope=["profile", "email"],
-    storage=SQLAlchemyStorage(OAuth, db.session, user=current_user),
+    scope=['openid', 'https://www.googleapis.com/auth/userinfo.email', 'https://www.googleapis.com/auth/userinfo.profile'],
+    storage=make_token_storage(),
 )
-
-
-# create/login local user on successful OAuth login
-@oauth_authorized.connect_via(blueprint)
-def google_logged_in(blueprint, token):
-    if not token:
-        flash("Failed to log in with Google.", category="error")
-        return False
-
-    resp = blueprint.session.get("/oauth2/v2/userinfo")
-    if not resp.ok:
-        msg = "Failed to fetch user info from Google."
-        flash(msg, category="error")
-        return False
-
-    google_info = resp.json()
-    return handle_oauth_authorized(
-        blueprint.name,
-        token,
-        {
-            'id': google_info['id'],
-            'login': google_info.get('email') or google_info['id'],
-            'provider_label': 'Google',
-            'data': google_info,
-        },
-    )
-
-
-# notify on OAuth provider error
-@oauth_error.connect_via(blueprint)
-def google_error(blueprint, error, error_description=None, error_uri=None):
-    return handle_oauth_error('Google', error, error_description)
+connect_provider(blueprint, '/oauth2/v2/userinfo', login_fields=['email', 'id'])

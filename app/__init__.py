@@ -5,11 +5,12 @@ import logging
 import os
 from logging.handlers import WatchedFileHandler
 
-from flask import Flask, render_template
+from flask import flash, Flask, redirect, render_template, url_for
 from flask_sqlalchemy import SQLAlchemy
 from flask_mail import Mail, Message
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from oauthlib.oauth2 import OAuth2Error
 from werkzeug.middleware.proxy_fix import ProxyFix
 from wtforms.fields import HiddenField
 
@@ -69,6 +70,10 @@ def create_app(extra_config_settings=None):
         from .oauth import facebook_blueprint
         app.register_blueprint(facebook_blueprint, url_prefix="/login")
 
+    if app.config['GITHUB_OAUTH_CLIENT_ID'] and app.config['GITHUB_OAUTH_CLIENT_SECRET']:
+        from .oauth import github_blueprint
+        app.register_blueprint(github_blueprint, url_prefix="/login")
+
     if app.config['STEAM_OPENID_ENABLED']:
         from .oauth import steam_blueprint
         app.register_blueprint(steam_blueprint, url_prefix="/login")
@@ -111,6 +116,13 @@ def create_app(extra_config_settings=None):
     @app.errorhandler(429)
     def error_page(error):
         return render_template('main/error_page.html', error=error), error.code
+
+    @app.errorhandler(OAuth2Error)
+    def oauth_error_page(error):
+        # For example: the page was reloaded, or a sign-in was completed in another browser tab
+        app.logger.warning('OAuth sign-in failed: %s', error)
+        flash('Signing in has failed. Please try again.', 'error')
+        return redirect(url_for('user.login'))
 
     return app
 

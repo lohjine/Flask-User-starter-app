@@ -2,16 +2,18 @@
 #
 # Authors: Ling Thio <ling.thio@gmail.com>
 
+from datetime import UTC, datetime
+
 from flask import abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_dance.consumer.storage.sqla import OAuthConsumerMixin
 from flask_login import login_user
-from flask_user import current_user, UserManager, UserMixin
-from flask_user.forms import RegisterForm, password_validator, unique_email_validator
+from flask_user import current_user, signals, UserManager, UserMixin
+from flask_user.forms import EMAIL_IN_USE_MESSAGE, RegisterForm, password_validator
 from flask_user.translation_utils import gettext, lazy_gettext as _    # map _() to lazy_gettext()
 from flask_wtf import FlaskForm
 from flask_wtf.recaptcha import Recaptcha, RecaptchaField
 from sqlalchemy.orm import attribute_keyed_dict
-from wtforms import HiddenField, PasswordField, StringField, SubmitField, validators, ValidationError
+from wtforms import PasswordField, StringField, SubmitField, validators, ValidationError
 
 from app import db
 
@@ -36,6 +38,11 @@ class User(db.Model, UserMixin):
     # Relationships
     roles = db.relationship('Role', secondary='users_roles',
                             backref=db.backref('users', lazy='dynamic'))
+
+    def has_email_login(self):
+        """Returns True if this user can sign in with an email address and a password."""
+        return bool(self.email and self.password) \
+            and current_app.user_manager.db_manager.user_has_confirmed_email(self)
 
 
 class OAuth(OAuthConsumerMixin, db.Model):
@@ -91,15 +98,26 @@ class UserManagerExtended(UserManager):
         self.USER_LINKEMAIL_TEMPLATE = 'flask_user/link_email.html'
         self.USER_AFTER_LINKEMAIL_ENDPOINT = 'main.user_profile_page'
         self.USER_LINKEMAIL_URL = '/user/link_email'
+        self.USER_CONFIRM_NEW_EMAIL_URL = '/user/confirm-new-email/<token>'
         self.LinkEmailFormClass = LinkEmailForm
+        self.ChangeEmailFormClass = ChangeEmailForm
         self.RegisterFormClass = RegisterFormExtended
 
         def linkemail_stub():
             if not self.USER_ENABLE_EMAIL: abort(404)
             return self.linkemail_view()
 
+        def confirm_new_email_stub(token):
+            if not self.USER_ENABLE_EMAIL: abort(404)
+            return self.confirm_new_email_view(token)
+
         app.add_url_rule(self.USER_LINKEMAIL_URL, 'user.linkemail', linkemail_stub,
                          methods=['GET', 'POST'])
+        app.add_url_rule(self.USER_CONFIRM_NEW_EMAIL_URL, 'user.confirm_new_email', confirm_new_email_stub)
+
+    def user_is_confirmed(self, user):
+        """Users that signed in with OAuth do not need a confirmed email address."""
+        return bool(user.oauth) or super().user_is_confirmed(user)
 
     def password_validator(self, form, field):
         """Ensure that passwords have at least 8 characters that is not all lowercase/uppercase/number
@@ -119,52 +137,100 @@ class UserManagerExtended(UserManager):
                 _('Password must have at least 8 characters, not just all lowercase letters'))
 
     def linkemail_view(self):
-        """ Display linkemail form to link email to User."""
+        """ Add an email/password login to an OAuth account, or change the email address of an account."""
 
         if not current_user.is_authenticated:
             return self.unauthenticated_view()
 
-        # if account already has confirmed email, redirect them
-        if current_user.email_confirmed_at:
-            return redirect(url_for('main.user_profile_page'))
-
         # Initialize form
-        linkemail_form = self.LinkEmailFormClass(request.form)
+        user = current_user._get_current_object()
+        is_change = user.has_email_login() or not user.oauth
+        form = self.ChangeEmailFormClass(request.form) if is_change else self.LinkEmailFormClass(request.form)
 
         # Process valid POST
-        if request.method == 'POST' and linkemail_form.validate():
+        if request.method == 'POST' and form.validate():
+            email = form.email.data
+            other_user = self.db_manager.get_user_and_user_email_by_email(email)[0]
+            if other_user == user:
+                other_user = None
 
-            # Add the email/password login to the user
-            user = current_user._get_current_object()
-            user.email = linkemail_form.email.data
-            user.password = self.hash_password(linkemail_form.password.data)
+            if other_user and not self.USER_ENABLE_CONFIRM_EMAIL:
+                form.email.errors = [EMAIL_IN_USE_MESSAGE]
+            else:
+                if not is_change:
+                    # This password can not be used until the email address has been confirmed
+                    user.password = self.hash_password(form.password.data)
+                    if not user.email_confirmed_at:
+                        user.email = None
 
-            # Send 'confirm email' or 'registered' email. Nothing has been saved yet if this fails.
-            if self.USER_SEND_REGISTERED_EMAIL:
-                self._send_link_email(user, self.USER_ENABLE_CONFIRM_EMAIL)
+                # Nothing has been saved yet if sending an email fails
+                if not self.USER_ENABLE_CONFIRM_EMAIL:
+                    user.email = email
+                    flash(gettext('Your email address has been saved.'), 'success')
+                elif other_user:
+                    # Do not reveal that this email is registered. Tell its owner instead.
+                    self.email_manager.send_already_registered_email(other_user, other_user)
+                    self._flash_confirm_new_email_sent(email)
+                else:
+                    self._send_confirm_new_email(user, email)
+                    self._flash_confirm_new_email_sent(email)
+                self.db_manager.commit()
 
-            self.db_manager.commit()
+                # password change invalidates token (see UserMixin.py), so just login user again
+                if not is_change:
+                    login_user(user)
 
-            # password change invalidates token (see UserMixin.py), so just login user again
-            login_user(user)
-
-            return redirect(self._endpoint_url(self.USER_AFTER_LINKEMAIL_ENDPOINT))  # redirect to profile page
+                return redirect(self._endpoint_url(self.USER_AFTER_LINKEMAIL_ENDPOINT))  # redirect to profile page
 
         # Render form
         self.prepare_domain_translations()
-        return render_template(self.USER_LINKEMAIL_TEMPLATE,
-                      form=linkemail_form,
-                      linkemail_form=linkemail_form)
+        return render_template(self.USER_LINKEMAIL_TEMPLATE, form=form, is_change=is_change)
 
-    def _send_link_email(self, user, request_email_confirmation):
-        # Send 'registered' email, with or without a confirmation request
-        self.email_manager.send_registered_email(user, user, request_email_confirmation)
+    def confirm_new_email_view(self, token):
+        """ Store the new email address of a user, after they opened the link that was sent to it."""
 
-        # Flash a system message
-        if request_email_confirmation:
-            flash(gettext('A confirmation email has been sent to %(email)s with instructions to complete the creation of your email/password login.', email=user.email), 'success')
-        else:
-            flash(gettext('Email/password login successfully created.'), 'success')
+        # Whoever receives the link must also be signed in to this account. Otherwise users could be tricked
+        # into confirming their email address for the account of somebody else.
+        if not current_user.is_authenticated:
+            return self.unauthenticated_view()
+
+        user = current_user._get_current_object()
+        data_items = self._verify_purpose_token(token, 'confirm_new_email', self.USER_CONFIRM_EMAIL_EXPIRATION)
+        if not data_items or data_items[:-1] != self._confirm_new_email_token_items(user):
+            flash(gettext('This confirmation link is invalid, has expired, or belongs to another account.'), 'error')
+            return redirect(url_for('main.user_profile_page'))
+
+        email = bytes.fromhex(data_items[-1]).decode()
+        other_user = self.db_manager.get_user_and_user_email_by_email(email)[0]
+        if other_user and other_user != user:
+            flash(str(EMAIL_IN_USE_MESSAGE), 'error')
+            return redirect(url_for('main.user_profile_page'))
+
+        old_email = user.email
+        user.email = email
+        user.email_confirmed_at = datetime.now(UTC).replace(tzinfo=None)
+        self.db_manager.commit()
+        signals.user_confirmed_email.send(current_app._get_current_object(), user=user)
+        if old_email:
+            self.email_manager._send_notification(old_email, user, 'flask_user/emails/email_changed')
+
+        flash(gettext('Your email has been confirmed.'), 'success')
+        return redirect(url_for('main.user_profile_page'))
+
+    def _confirm_new_email_token_items(self, user):
+        # The link stops working once the email address or the password of this user changes
+        return [user.id, self._email_fingerprint(user.email), (user.password or '')[-8:]]
+
+    def _send_confirm_new_email(self, user, email):
+        # The email is encoded, because it may contain characters that tokens use as separators
+        token = self.generate_token(
+            'confirm_new_email', *self._confirm_new_email_token_items(user), email.encode().hex())
+        self.email_manager._render_and_send_email(
+            email, user, 'flask_user/emails/confirm_new_email',
+            confirm_email_link=url_for('user.confirm_new_email', token=token, _external=True))
+
+    def _flash_confirm_new_email_sent(self, email):
+        flash(gettext('A confirmation email has been sent to %(email)s. Open the link in that email to start using this address.', email=email), 'success')
 
     def unauthenticated_view(self):
         """ Prepare a Flash message and redirect to USER_UNAUTHENTICATED_ENDPOINT"""
@@ -182,14 +248,11 @@ class UserManagerExtended(UserManager):
 
 
 class LinkEmailForm(FlaskForm):
-    """Link email form."""
-
-    reg_next = HiddenField()
+    """Add an email/password login to an OAuth account."""
 
     email = StringField(_('Email'), validators=[
         validators.DataRequired(_('Email is required')),
-        validators.Email(_('Invalid Email')),
-        unique_email_validator])
+        validators.Email(_('Invalid Email'))])
     password = PasswordField(_('Password'), validators=[
         validators.DataRequired(_('Password is required')),
         password_validator])
@@ -197,6 +260,22 @@ class LinkEmailForm(FlaskForm):
         validators.EqualTo('password', message=_('Password and Retype Password did not match'))])
 
     submit = SubmitField(_('Link email'))
+
+
+class ChangeEmailForm(FlaskForm):
+    """Change the email address of an account."""
+
+    email = StringField(_('New Email'), validators=[
+        validators.DataRequired(_('Email is required')),
+        validators.Email(_('Invalid Email'))])
+    password = PasswordField(_('Current Password'), validators=[
+        validators.DataRequired(_('Password is required'))])
+
+    submit = SubmitField(_('Change email'))
+
+    def validate_password(self, field):
+        if not current_app.user_manager.verify_password(field.data, current_user.password):
+            raise ValidationError(_('Incorrect Password'))
 
 
 class RegisterFormExtended(RegisterForm):

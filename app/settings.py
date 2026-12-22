@@ -53,6 +53,8 @@ GOOGLE_OAUTH_CLIENT_ID = ''
 GOOGLE_OAUTH_CLIENT_SECRET = ''
 FACEBOOK_OAUTH_CLIENT_ID = ''
 FACEBOOK_OAUTH_CLIENT_SECRET = ''
+GITHUB_OAUTH_CLIENT_ID = ''
+GITHUB_OAUTH_CLIENT_SECRET = ''
 
 # Steam sign-in uses OpenID 2.0 and does not require OAuth client credentials.
 # STEAM_API_KEY is optional and only used to fetch a display name.

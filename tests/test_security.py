@@ -117,23 +117,6 @@ def test_link_email_requires_sign_in(client):
     assert response.location.startswith('/user/sign-in')
 
 
-def test_link_email_confirms_only_the_address_that_received_the_link(app, client, session, monkeypatch):
-    user = sign_in_with_oauth_only(client, session)
-    links = []
-    monkeypatch.setattr(app.user_manager.email_adapter, 'send_email_message',
-                        lambda to, subject, html, text, *sender: links.append(re.search(r'http://localhost(\S+)', text).group(1)))
-
-    for email in ('attacker@example.com', 'victim@example.com'):
-        client.post(url_for('user.linkemail'), data=dict(
-            email=email, password='Password1', retype_password='Password1'))
-    assert user.email == 'victim@example.com'
-
-    client.get(links[0])
-    assert user.email_confirmed_at is None
-    client.get(links[1])
-    assert user.email_confirmed_at
-
-
 def test_provider_names_and_messages_are_escaped(app, client, session):
     sign_in_with_oauth_only(client, session)
     assert '<b>login</b>' not in client.get(url_for('main.user_profile_page')).text

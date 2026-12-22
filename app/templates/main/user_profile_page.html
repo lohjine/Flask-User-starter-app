@@ -5,11 +5,13 @@
 {% from "common/oauth_buttons.html" import oauth_button %}
 <h1>{%trans%}User Profile{%endtrans%}</h1>
 
-<p>{% if current_user.email_confirmed_at %}
-<a href="{{ url_for('user.change_password') }}">{%trans%}Change password{%endtrans%}</a>
-{% else %}
-<a href="{{ url_for('user.linkemail') }}">{%trans%}Link an email to your account{%endtrans%}</a>
-{% endif %}</p>
+{% if current_user.has_email_login() %}
+<p>{{ current_user.email }}
+&middot; <a href="{{ url_for('user.linkemail') }}">{%trans%}Change email{%endtrans%}</a>
+&middot; <a href="{{ url_for('user.change_password') }}">{%trans%}Change password{%endtrans%}</a></p>
+{% elif user_manager.USER_ENABLE_EMAIL %}
+<p><a href="{{ url_for('user.linkemail') }}">{%trans%}Link an email to your account{%endtrans%}</a></p>
+{% endif %}
 
 <form action="" method="POST" class="form" role="form">
   <div class="row">
@@ -29,7 +31,11 @@
 {% for provider, label in oauth_providers.items() %}
 <div class="mt-4">
   {% if current_user.oauth[provider] %}
-    You are <strong>{{ current_user.oauth[provider].provider_user_login }}</strong> on {{ label }}.
+    <form action="{{ url_for('main.unlink_account', provider=provider) }}" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      You are <strong>{{ current_user.oauth[provider].provider_user_login }}</strong> on {{ label }}.
+      <button type="submit" class="btn btn-sm btn-outline-secondary ms-2">Unlink</button>
+    </form>
   {% else %}
     {{ oauth_button(provider, 'Link ' ~ label ~ ' Account') }}
   {% endif %}
