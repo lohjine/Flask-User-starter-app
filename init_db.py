@@ -1,8 +1,10 @@
 
+import sys
 from datetime import UTC, datetime
 
 from flask import current_app
-import core  # Import core to apply monkey patch
+from sqlalchemy import inspect
+
 from app import create_app
 from app import db
 from app.models.user_models import User, Role
@@ -56,10 +58,15 @@ def find_or_create_user(first_name, last_name, email, password, role=None):
     return user
 
 if __name__ == '__main__':
-    
+
     app = create_app()
-    
+
     with app.app_context():
+        # Do not silently delete an existing database
+        if inspect(db.engine).get_table_names() and '--yes' not in sys.argv:
+            print(f'This DELETES ALL DATA in {db.engine.url}')
+            if input('Type "yes" to continue: ') != 'yes':
+                sys.exit('Cancelled. Nothing was changed.')
         init_db()
         print('db init complete')
 

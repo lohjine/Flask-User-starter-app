@@ -13,13 +13,19 @@ DEBUG = True
 # Flask-User token encryption requires at least 32 bytes of SECRET_KEY text.
 SECRET_KEY = 'This is an UNSECURE Secret. CHANGE THIS for production environments.'
 
+# Production: only accept requests for your own domain, and only send cookies over https
+# TRUSTED_HOSTS = ['www.example.com']
+SESSION_COOKIE_SECURE = not DEBUG
+REMEMBER_COOKIE_SECURE = not DEBUG
+
 # SQLAlchemy settings
 SQLALCHEMY_DATABASE_URI = 'sqlite:///../app.sqlite'
 SQLALCHEMY_TRACK_MODIFICATIONS = False    # Avoids a SQLAlchemy Warning
 
 # OAuth
 os.environ['OAUTHLIB_RELAX_TOKEN_SCOPE'] = '1' # Indicates that it's OK for Google to return different OAuth scopes than requested; Google does that sometimes.
-os.environ['OAUTHLIB_INSECURE_TRANSPORT'] = '1' # Set to 0 for production!!
+if DEBUG:
+    os.environ['OAUTHLIB_INSECURE_TRANSPORT'] = '1' # Allows OAuth over http:// for development only
 
 GOOGLE_OAUTH_CLIENT_ID = ''
 GOOGLE_OAUTH_CLIENT_SECRET = ''
@@ -35,8 +41,8 @@ RECAPTCHA_PUBLIC_KEY = ''
 RECAPTCHA_PRIVATE_KEY = ''
 
 # Flask-Mail settings
-# For smtp.gmail.com to work, you MUST set "Allow less secure apps" to ON in Google Accounts.
-# Change it in https://myaccount.google.com/security#connectedapps (near the bottom).
+# For smtp.gmail.com to work, you MUST create an app password (your normal password is refused):
+# https://myaccount.google.com/apppasswords
 MAIL_SERVER = 'smtp.gmail.com'
 MAIL_PORT = 587
 MAIL_USE_SSL = False
@@ -52,6 +58,7 @@ USER_APP_NAME = 'Flask-User starter app'
 USER_EMAIL_SENDER_NAME = 'Your name'
 USER_EMAIL_SENDER_EMAIL = 'yourname@gmail.com'
 
+# Unhandled errors are emailed to these addresses, when DEBUG is off
 ADMINS = [
     '"Admin One" <admin1@gmail.com>',
     ]

@@ -63,7 +63,7 @@ def test_reset_and_confirm_email_pages_render(app, client):
     response = client.get(url_for('user.reset_password', token=reset_token), follow_redirects=True)
     assert_modern_page(response)
 
-    confirm_token = app.user_manager.generate_confirm_email_token(user.id)
+    confirm_token = app.user_manager.generate_confirm_email_token(user)
     response = client.get(url_for('user.confirm_email', token=confirm_token), follow_redirects=True)
     assert_modern_page(response)
 

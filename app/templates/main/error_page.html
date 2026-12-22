@@ -1,0 +1,15 @@
+{% extends "main/main_base.html" %}
+
+{% block content %}
+    {% if error.code == 429 %}
+        <h1>{%trans%}Too many attempts{%endtrans%}</h1>
+        <p>{%trans%}You have submitted this form too often. Please wait a few minutes and try again.{%endtrans%}</p>
+    {% elif error.code == 404 %}
+        <h1>{%trans%}Page not found{%endtrans%}</h1>
+        <p>{%trans%}This page does not exist, or has been moved.{%endtrans%}</p>
+    {% else %}
+        <h1>{%trans%}This form has expired{%endtrans%}</h1>
+        <p>{%trans%}Please go back, reload the page, and try again.{%endtrans%}</p>
+    {% endif %}
+    <p><a href="{{ url_for('main.home_page') }}">{%trans%}Home Page{%endtrans%}</a></p>
+{% endblock %}

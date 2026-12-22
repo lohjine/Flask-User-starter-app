@@ -23,7 +23,11 @@ if library_root.resolve() not in flask_user_path.parents:
         'Run "python -m pip install -r requirements.txt" from Flask-User-starter-app/.'
     )
 
+from flask import g
+from flask.testing import FlaskClient
+
 from app import create_app, db as the_db
+from core import limiter
 
 # Initialize the Flask-App with test-specific settings
 the_app = create_app(dict(
@@ -34,6 +38,21 @@ the_app = create_app(dict(
     SQLALCHEMY_DATABASE_URI='sqlite:///:memory:',  # In-memory SQLite DB
     WTF_CSRF_ENABLED=False,  # Disable CSRF form validation
 ))
+
+limiter.enabled = False  # Tests submit forms more often than visitors do
+
+
+class IsolatedClient(FlaskClient):
+    """Loads the user from the session on every request, like a real app does.
+
+    Flask-Login remembers the user in the app context, which these tests share between requests.
+    """
+    def open(self, *args, **kwargs):
+        g.pop('_login_user', None)
+        return super().open(*args, **kwargs)
+
+
+the_app.test_client_class = IsolatedClient
 
 # Setup an application context (since the tests run outside of the webserver context)
 the_app.app_context().push()
@@ -74,7 +93,7 @@ def session(db):
         db.session = original_session
 
 
-@pytest.fixture(scope='session')
+@pytest.fixture(scope='function')
 def client(app, db):
     return app.test_client()
 

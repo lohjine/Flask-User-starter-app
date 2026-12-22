@@ -11,5 +11,4 @@ def test_starter_app_uses_sibling_flask_user(app):
 
 
 def test_registration_config_uses_flask_user_setting(app):
-    assert app.config['USER_ENABLE_REGISTER'] is True
-    assert app.config['USER_ENABLE_REGISTRATION'] == app.config['USER_ENABLE_REGISTER']
+    assert app.user_manager.USER_ENABLE_REGISTER is True
