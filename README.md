@@ -2,17 +2,20 @@
 
 * Upgraded package versions, e.g. Flask -> 3.*
 * Upgraded Bootstrap to v5
-* Added OAuth/OpenID support (Google, Facebook, Steam)
+* Added OAuth/OpenID support (Google, Facebook, GitHub, Steam)
+* Users can change their email address
 * Added rate limits on the account forms with Flask-Limiter (see `RATELIMIT_*` in app/settings.py)
 * Added error log to logs/ directory
 * Changed First name/Last name to be optional, since default register form does not have either field
 * Added recaptcha v2 support
 
-# Flask-User starter app v1.0
+# Flask-User starter app
 
 This code base serves as starting point for writing your next Flask application.
 
-This branch is for Flask-User v1.0.
+It uses Flask-User v1.1.
+
+Do you have a site that started as a copy of this app? See [UPGRADING.md](UPGRADING.md).
 
 ## Code characteristics
 
@@ -130,21 +133,25 @@ You can make use of the following users:
     python -m pytest tests -q
 
 
-## OAuth and Steam support
+## Signing in with Google, Facebook, GitHub and Steam
 
-This starter app supports Google and Facebook OAuth through Flask-Dance when
-the matching client ID and client secret are configured in `app/local_settings.py`.
-It also supports Steam sign-in through Steam OpenID. Steam login does not
-require OAuth client credentials; set `STEAM_OPENID_ENABLED = False` to disable
-it. `STEAM_API_KEY` is optional and is only used to fetch a Steam display name
-for the linked account.
+A button appears for each provider that is configured in `app/local_settings.py`. Create
+the client ID and secret at the provider, and enter this callback URL there:
 
-OAuth/OpenID-created users may start without an email address or password; they
-can add email/password login later from the profile page.
+| Provider | Settings | Create them at | Callback URL |
+| --- | --- | --- | --- |
+| Google | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | [Google Cloud console](https://console.cloud.google.com/apis/credentials) | `https://example.com/login/google/authorized` |
+| Facebook | `FACEBOOK_OAUTH_CLIENT_ID`, `FACEBOOK_OAUTH_CLIENT_SECRET` | [Meta for Developers](https://developers.facebook.com/apps/) | `https://example.com/login/facebook/authorized` |
+| GitHub | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | [GitHub developer settings](https://github.com/settings/developers) | `https://example.com/login/github/authorized` |
+| Steam | `STEAM_OPENID_ENABLED = True` | Not needed. [`STEAM_API_KEY`](https://steamcommunity.com/dev/apikey) is optional, to show the name of the account. | Not needed |
 
-GitHub OAuth is intentionally unsupported in this starter app. The placeholder
-module remains unavailable until it is redesigned against the current `User`
-and `OAuth` models.
+Signing in for the first time creates an account, unless `USER_ENABLE_REGISTER` is off or
+`USER_REQUIRE_INVITATION` is on. These accounts have no email address or password. On the
+profile page, users can link other providers, unlink them, and add an email and password.
+
+To add a provider that [Flask-Dance supports](https://flask-dance.readthedocs.io/en/latest/providers.html):
+copy `app/oauth/github.py`, add its name to `OAUTH_PROVIDER_LABELS` in `app/oauth/utils.py`, and
+register its blueprint in `app/__init__.py`.
 
 
 ## Trouble shooting
