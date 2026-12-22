@@ -2,23 +2,19 @@
 #
 # Authors: Ling Thio <ling.thio@gmail.com>
 
-import flask
-from flask_user import UserMixin
+from flask import abort, current_app, flash, redirect, render_template, request, session, url_for
+from flask_dance.consumer.storage.sqla import OAuthConsumerMixin
 from flask_login import login_user
-# from flask_user.forms import RegisterForm
+from flask_user import current_user, UserManager, UserMixin
+from flask_user.forms import RegisterForm, password_validator, unique_email_validator
+from flask_user.translation_utils import gettext, lazy_gettext as _    # map _() to lazy_gettext()
 from flask_wtf import FlaskForm
 from flask_wtf.recaptcha import Recaptcha, RecaptchaField
-from wtforms import StringField, SubmitField, validators, ValidationError
+from sqlalchemy.orm import attribute_keyed_dict
+from wtforms import HiddenField, PasswordField, StringField, SubmitField, validators, ValidationError
 
 from app import db
-from flask_user import UserManager
-from flask_dance.consumer.storage.sqla import OAuthConsumerMixin
-from sqlalchemy.orm.collections import attribute_mapped_collection
 
-from flask import current_app, flash, redirect, render_template, request, url_for, abort
-from flask_user import current_user, signals
-from flask_user.forms import RegisterForm
-from urllib.parse import quote, unquote    # Python 3
 
 # Define the User data model. Make sure to add the flask_user.UserMixin !!
 class User(db.Model, UserMixin):
@@ -43,7 +39,10 @@ class User(db.Model, UserMixin):
 
 
 class OAuth(OAuthConsumerMixin, db.Model):
-    provider_user_id = db.Column(db.String(256), unique=True, nullable=False)
+    # IDs are only unique within one provider
+    __table_args__ = (db.UniqueConstraint('provider', 'provider_user_id'),)
+
+    provider_user_id = db.Column(db.String(256), nullable=False)
     provider_user_login = db.Column(db.String(255), nullable=False)
     provider_data = db.Column(db.String(), nullable=True)
     user_id = db.Column(db.Integer, db.ForeignKey(User.id, ondelete='CASCADE'), nullable=False)
@@ -53,7 +52,7 @@ class OAuth(OAuthConsumerMixin, db.Model):
         # where the dictionary key is the OAuth provider name.
         backref=db.backref(
             "oauth",
-            collection_class=attribute_mapped_collection("provider"),
+            collection_class=attribute_keyed_dict("provider"),
             cascade="all, delete-orphan",
         ),)
 
@@ -85,90 +84,69 @@ class UsersRoles(db.Model):
 
 
 class UserManagerExtended(UserManager):
-    
+
     def customize(self, app):
         # Configure customized forms
-        
+
         self.USER_LINKEMAIL_TEMPLATE = 'flask_user/link_email.html'
         self.USER_AFTER_LINKEMAIL_ENDPOINT = 'main.user_profile_page'
         self.USER_LINKEMAIL_URL = '/user/link_email'
         self.LinkEmailFormClass = LinkEmailForm
         self.RegisterFormClass = RegisterFormExtended
-        
+
         def linkemail_stub():
             if not self.USER_ENABLE_EMAIL: abort(404)
             return self.linkemail_view()
-        
+
         app.add_url_rule(self.USER_LINKEMAIL_URL, 'user.linkemail', linkemail_stub,
                          methods=['GET', 'POST'])
-        
-    
+
     def password_validator(self, form, field):
         """Ensure that passwords have at least 8 characters that is not all lowercase/uppercase/number
         unless password length is 15 then no other restrictions.
 
         Override the default password validator which is at least 6 characters with one lowercase letter, one uppercase letter and one number.
         """
+        password = field.data
 
-        # Convert string to list of characters
-        password = list(field.data)
-        password_length = len(password)
+        # Count the kinds of characters: lowercase, uppercase and numbers
+        kinds = (any(ch.islower() for ch in password)
+                 + any(ch.isupper() for ch in password)
+                 + any(ch.isdigit() for ch in password))
 
-        # Count lowercase, uppercase and numbers
-        lowers = uppers = digits = 0
-        for ch in password:
-            if ch.islower(): lowers += 1
-            if ch.isupper(): uppers += 1
-            if ch.isdigit(): digits += 1
-
-        # Password must have one lowercase letter, one uppercase letter and one digit
-        if password_length >= 15:
-            is_valid = True
-        elif password_length >= 8 and ((lowers and uppers) or (lowers and digits) or (uppers and digits)):
-            is_valid = True
-        else:
-            is_valid = False
-        if not is_valid:
+        if not (len(password) >= 15 or len(password) >= 8 and kinds >= 2):
             raise ValidationError(
                 _('Password must have at least 8 characters, not just all lowercase letters'))
-        
+
     def linkemail_view(self):
         """ Display linkemail form to link email to User."""
+
+        if not current_user.is_authenticated:
+            return self.unauthenticated_view()
 
         # if account already has confirmed email, redirect them
         if current_user.email_confirmed_at:
             return redirect(url_for('main.user_profile_page'))
 
         # Initialize form
-        linkemail_form = self.LinkEmailFormClass(request.form)  # for register.html
+        linkemail_form = self.LinkEmailFormClass(request.form)
 
         # Process valid POST
         if request.method == 'POST' and linkemail_form.validate():
-            
-            # Store password hash instead of password
-            linkemail_form.password.data = self.hash_password(linkemail_form.password.data)
-            
-            # update email account to user
-            linkemail_form.populate_obj(current_user)
 
-            # Email confirmation depends on the USER_ENABLE_CONFIRM_EMAIL setting
-            request_email_confirmation = self.USER_ENABLE_CONFIRM_EMAIL
+            # Add the email/password login to the user
+            user = current_user._get_current_object()
+            user.email = linkemail_form.email.data
+            user.password = self.hash_password(linkemail_form.password.data)
 
-            # Send 'registered' email and delete new User object if send fails
+            # Send 'confirm email' or 'registered' email. Nothing has been saved yet if this fails.
             if self.USER_SEND_REGISTERED_EMAIL:
-                try:
-                    # Send 'confirm email' or 'registered' email
-                    self._send_link_email(current_user, current_user, request_email_confirmation)
-                except Exception:
-                    raise
+                self._send_link_email(user, self.USER_ENABLE_CONFIRM_EMAIL)
 
             self.db_manager.commit()
-            # Send user_link signal # Not yet implemented
-#            signals.user_link.send(current_app._get_current_object(),
-#                                         user=user)
-            
+
             # password change invalidates token (see UserMixin.py), so just login user again
-            login_user(current_user)
+            login_user(user)
 
             return redirect(self._endpoint_url(self.USER_AFTER_LINKEMAIL_ENDPOINT))  # redirect to profile page
 
@@ -178,73 +156,30 @@ class UserManagerExtended(UserManager):
                       form=linkemail_form,
                       linkemail_form=linkemail_form)
 
-    def _send_link_email(self, user, user_email, request_email_confirmation):
-#        um =  current_app.user_manager
+    def _send_link_email(self, user, request_email_confirmation):
+        # Send 'registered' email, with or without a confirmation request
+        self.email_manager.send_registered_email(user, user, request_email_confirmation)
 
-        if self.USER_ENABLE_EMAIL and self.USER_SEND_REGISTERED_EMAIL:
-
-            # Send 'registered' email, with or without a confirmation request
-            self.email_manager.send_registered_email(user, user_email, request_email_confirmation)
-
-            # Flash a system message
-            if request_email_confirmation:
-                email = user_email.email if user_email else user.email
-                flash(_('A confirmation email has been sent to %(email)s with instructions to complete the creation of your email/password login.', email=email), 'success')
-            else:
-                flash(_('Email/password login successfully created.'), 'success')
-
+        # Flash a system message
+        if request_email_confirmation:
+            flash(gettext('A confirmation email has been sent to %(email)s with instructions to complete the creation of your email/password login.', email=user.email), 'success')
+        else:
+            flash(gettext('Email/password login successfully created.'), 'success')
 
     def unauthenticated_view(self):
         """ Prepare a Flash message and redirect to USER_UNAUTHENTICATED_ENDPOINT"""
-        # Prepare Flash message
-        url = request.url
-        flash(_("You must be signed in to access '%(url)s'.", url=url), 'error')
-
-        # Redirect to USER_UNAUTHENTICATED_ENDPOINT
-        safe_next_url = self.make_safe_url(url)
-        flask.session['next_url'] = safe_next_url # workaround for oauth login method
-        return redirect(self._endpoint_url(self.USER_UNAUTHENTICATED_ENDPOINT)+'?next='+quote(safe_next_url))
-
+        # Remember the page for OAuth sign-in, which does not support the 'next' query parameter
+        session['next_url'] = self.make_safe_url(request.url)
+        return super().unauthenticated_view()
 
     def _do_login_user(self, user, safe_next_url, remember_me=False):
-        # User must have been authenticated
-        if not user: return self.unauthenticated()
+        response = super()._do_login_user(user, safe_next_url, remember_me)
 
-        # Check if user account has been disabled
-        if not user.active:
-            flash(_('Your account is disabled.'), 'error')
-            return redirect(url_for('user.login'))
+        # Clear the page that was remembered for OAuth sign-in
+        if current_user.is_authenticated:
+            session.pop('next_url', None)
+        return response
 
-        # Check if user has a confirmed email address
-        if self.USER_ENABLE_EMAIL \
-                and self.USER_ENABLE_CONFIRM_EMAIL \
-                and not current_app.user_manager.USER_ALLOW_LOGIN_WITHOUT_CONFIRMED_EMAIL \
-                and not self.db_manager.user_has_confirmed_email(user):
-            url = url_for('user.resend_email_confirmation')
-            flash(_('Your email address has not yet been confirmed. Check your email Inbox and Spam folders for the confirmation email or <a href="%(url)s">Re-send confirmation email</a>.', url=url), 'error')
-            return redirect(url_for('user.login'))
-
-        # Use Flask-Login to sign in user
-        # print('login_user: remember_me=', remember_me)
-        login_user(user, remember=remember_me)
-
-        # Send user_logged_in signal
-        signals.user_logged_in.send(current_app._get_current_object(), user=user)
-
-        # Flash a system message
-        flash(_('You have signed in successfully.'), 'success')
-        
-        # clear next_url
-        if 'next_url' in flask.session:
-            flask.session.pop('next_url')
-
-        # Redirect to 'next' URL
-        return redirect(safe_next_url)
-
-
-from wtforms import HiddenField, PasswordField
-from flask_user.translation_utils import lazy_gettext as _    # map _() to lazy_gettext()
-from flask_user.forms import unique_email_validator, password_validator
 
 class LinkEmailForm(FlaskForm):
     """Link email form."""
@@ -263,12 +198,6 @@ class LinkEmailForm(FlaskForm):
 
     submit = SubmitField(_('Link email'))
 
-    def validate(self):
-        if not super(LinkEmailForm, self).validate():
-            return False
-        # All is well
-        return True
-
 
 class RegisterFormExtended(RegisterForm):
     recaptcha = RecaptchaField(validators=[
@@ -281,8 +210,10 @@ class RegisterFormExtended(RegisterForm):
         if not current_app.config.get('RECAPTCHA_PUBLIC_KEY'):
             del self.recaptcha
 
+
 # Define the User profile form
 class UserProfileForm(FlaskForm):
-    first_name = StringField('First name (optional)') #, validators=[validators.DataRequired('First name is required')])
-    last_name = StringField('Last name (optional)') #, validators=[validators.DataRequired('Last name is required')])
+    # The maximum lengths match the columns of the User data model
+    first_name = StringField('First name (optional)', validators=[validators.Length(max=50)])
+    last_name = StringField('Last name (optional)', validators=[validators.Length(max=50)])
     submit = SubmitField('Save')
